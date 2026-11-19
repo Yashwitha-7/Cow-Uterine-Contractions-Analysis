@@ -68,3 +68,17 @@ cd /Users/yashwitha/Documents/GitHub/Cow-Uterine-Contractions-Analysis/frontend
 npm run lint
 npm run build
 ```
+
+## Bolus cohort analysis
+
+The multi-cow bolus workflow is separate from the contraction review workflow. It reads the vendor export workbooks and calving-information workbook without changing them, applies the same drink-cycle-corrected temperature definition used for Cows 6263 and 6269, estimates daily rhythmicity, and evaluates calving-aligned temperature changes after controlling for each cow's time-of-day pattern.
+
+```bash
+cd backend
+source .venv/bin/activate
+python scripts/analyze_bolus_cohort.py \
+  "/path/to/Bolus data_2026" \
+  --output-folder ../data/processed/bolus_cohort_2026
+```
+
+Results are written to `data/processed/bolus_cohort_2026/`, including per-cow actograms, cohort figures, cleaned tables, drop metrics, rhythm estimates, and an analysis manifest. Research data and generated results remain excluded from Git.
