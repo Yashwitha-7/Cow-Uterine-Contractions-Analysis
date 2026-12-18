@@ -800,6 +800,49 @@ def plot_calving_window(processed: dict[str, pd.DataFrame], events: dict[str, pd
     plt.close(fig)
 
 
+MIN_VALID_FRACTION_FOR_BIN = 0.25
+
+
+def plot_clean_candidate_actogram(summary: pd.DataFrame, cow_id: str, patch: str, path: Path, calving_local=None) -> None:
+    """24-hour actogram of clean contraction candidates per 10 min, in the same
+    layout as the cow 6263/6269 figures (days as rows, local clock time across).
+    Bins with less than 25% valid strain are white (missing), not zero."""
+    data = summary.copy()
+    local = pd.to_datetime(data["bin_start_local"], utc=True).dt.tz_convert(LOCAL_TZ).dt.tz_localize(None)
+    enough = data["valid_strain_samples"] >= MIN_VALID_FRACTION_FOR_BIN * (600 / NOMINAL_PERIOD_S)
+    data["value"] = data["clean_candidates"].where(enough)
+    data["date"] = local.dt.date
+    data["minute_of_day"] = local.dt.hour * 60 + local.dt.minute
+    bins = np.arange(0, 24 * 60, 10)
+    matrix = data.pivot_table(index="date", columns="minute_of_day", values="value", aggfunc="mean").reindex(columns=bins).sort_index()
+    dates = [str(d) for d in matrix.index]
+    fig, ax = plt.subplots(figsize=(16, max(4.5, 0.7 * len(dates))))
+    cmap = plt.get_cmap("viridis").copy()
+    cmap.set_bad("white")
+    image = ax.imshow(np.ma.masked_invalid(matrix.to_numpy(float)), aspect="auto", interpolation="nearest", origin="upper", cmap=cmap)
+    ax.set_title(f"Cow {cow_id} ({patch.replace('_', ' ')}): 24-hour Actogram — Clean contraction-candidate peak count per 10 min")
+    ax.set_ylabel("Date")
+    ax.set_xlabel("Time of day (local)")
+    ax.set_yticks(np.arange(len(dates)))
+    ax.set_yticklabels(dates)
+    ax.set_xticks(np.arange(0, 145, 6))
+    ax.set_xticklabels([f"{h:02d}:00" for h in range(25)], rotation=45, ha="right")
+    if calving_local is not None:
+        c = pd.Timestamp(calving_local)
+        if str(c.date()) in dates:
+            row = dates.index(str(c.date()))
+            x = (c.hour * 60 + c.minute) / 10
+            ax.plot([x, x], [row - 0.45, row + 0.45], ls="--", lw=2, color="red")
+            ax.text(x + 1, row, "Calving", color="red", fontsize=8, va="center")
+    fig.colorbar(image, ax=ax).set_label("Clean contraction-candidate peak count per 10 min")
+    ax.text(0, -0.24, "White areas: no recording or <25% valid (unsaturated) strain in that 10-min window. "
+            "6-s device; counts are not on the same scale as cows 6263/6269.", fontsize=8, ha="left", va="top",
+            transform=ax.transAxes)
+    fig.tight_layout()
+    fig.savefig(path, dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+
 def plot_calving_rates(rates: pd.DataFrame, cow_id: str, path: Path) -> None:
     panels = [
         ("clean_candidates_per_hour", "Clean candidates / h"),
@@ -891,7 +934,12 @@ def run_patch_recording_analysis(
         }
         data.to_csv(output_folder / f"cow_{cow_id}_{name}_samples.csv", index=False)
         ev.to_csv(output_folder / f"cow_{cow_id}_{name}_events.csv", index=False)
-        ten_minute_summary(data, ev).to_csv(output_folder / f"cow_{cow_id}_{name}_10min_summary.csv", index=False)
+        summary10 = ten_minute_summary(data, ev)
+        summary10.to_csv(output_folder / f"cow_{cow_id}_{name}_10min_summary.csv", index=False)
+        plot_clean_candidate_actogram(
+            summary10, cow_id, name,
+            figures / f"cow_{cow_id}_{name}_actogram_clean_candidate_peak_count.png", calving_local,
+        )
 
     summary: dict = {
         "cow_id": cow_id,
