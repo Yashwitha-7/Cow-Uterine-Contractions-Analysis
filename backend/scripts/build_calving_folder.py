@@ -1,0 +1,92 @@
+"""Assemble the curated ``Calving/`` folder (requested by Dr. Hoffmann for MTRAC).
+
+Copies figures and key tables from the verified analysis outputs under
+data/processed/ into Calving/. Re-run after any analysis rerun so the folder
+never drifts from the source outputs. Run from backend/:
+
+    python scripts/build_calving_folder.py
+"""
+
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PROCESSED = ROOT / "data" / "processed"
+OUT = ROOT / "Calving"
+
+COPIES = {
+    "01_temperature_cohort_n74": [
+        "bolus_cohort_2026_extended/figures/fig1_temperature_trajectory_-72_to_72h.png",
+        "bolus_cohort_2026_extended/figures/fig1_temperature_trajectory_-72_to_72h.pdf",
+        "bolus_cohort_2026_extended/figures/fig2_final6h_drop_by_cow.png",
+        "bolus_cohort_2026_extended/figures/fig2_final6h_drop_by_cow.pdf",
+        "bolus_cohort_2026_extended/figures/fig3_temperature_heatmap_by_cow.png",
+        "bolus_cohort_2026_extended/figures/fig6_temperature_decline_onset_by_cow.png",
+        "bolus_cohort_2026_extended/figures/fig7_forward_alarm_threshold_scan.png",
+    ],
+    "02_activity_rumination_n74": [
+        "bolus_cohort_2026_extended/figures/fig4_activity_trajectory_-72_to_72h.png",
+        "bolus_cohort_2026_extended/figures/fig4_activity_trajectory_-72_to_72h.pdf",
+        "bolus_cohort_2026_extended/figures/fig5_rumination_trajectory_-72_to_72h.png",
+        "bolus_cohort_2026_extended/figures/fig8_daily_activity_fragmentation_rumination.png",
+        "bolus_cohort_2026_extended/figures/fig8_daily_activity_fragmentation_rumination.pdf",
+        "bolus_cohort_2026_extended/figures/fig9_activity_heatmap_by_cow.png",
+    ],
+    "03_contractions_cow_6263": [
+        "cow_6263/figures/cow_6263_actogram_clean_candidate_peak_count.png",
+        "cow_6263/figures/cow_6263_parallel_bolus_contraction_daily.png",
+        "cow_6263/figures/cow_6263_full_clean_corrected_strain_trace.png",
+        "cow_6263/figures/cow_6263_bolus_temperature_actogram.png",
+    ],
+    "04_contractions_cow_6269": [
+        "cow_6269/figures/cow_6269_actogram_clean_candidate_peak_count.png",
+        "cow_6269/figures/cow_6269_parallel_bolus_contraction_daily.png",
+        "cow_6269/figures/cow_6269_bolus_temperature_actogram.png",
+    ],
+    "05_two_patches_cow_6338": [
+        "cow_6338/patch_analysis/figures/cow_6338_two_patches_one_timeline.png",
+        "cow_6338/patch_analysis/figures/cow_6338_event_raster_by_patch.png",
+        "cow_6338/patch_analysis/figures/cow_6338_patch_coverage.png",
+        "cow_6338/patch_analysis/figures/cow_6338_patch_clock_alignment.png",
+        "cow_6338/patch_analysis/figures/cow_6338_daily_strain_rows_both_patches.png",
+        "cow_6338/patch_analysis/cow_6338_patch_analysis_summary.json",
+    ],
+    "06_two_patches_cow_3194": [
+        "cow_3194/patch_analysis/figures/cow_3194_two_patches_one_timeline.png",
+        "cow_3194/patch_analysis/figures/cow_3194_event_raster_by_patch.png",
+        "cow_3194/patch_analysis/figures/cow_3194_patch_coverage.png",
+        "cow_3194/patch_analysis/figures/cow_3194_daily_strain_rows_both_patches.png",
+        "cow_3194/patch_analysis/cow_3194_patch_analysis_summary.json",
+    ],
+    "07_tables": [
+        "bolus_cohort_2026/cohort_summary.json",
+        "bolus_cohort_2026/tables/cow_temperature_drop_and_rhythm_summary.csv",
+        "bolus_cohort_2026_extended/extended_summary.json",
+        "bolus_cohort_2026_extended/tables/cohort_hourly_trajectories_-72_to_72h.csv",
+        "bolus_cohort_2026_extended/tables/cow_window_means_pre_and_post_calving.csv",
+        "bolus_cohort_2026_extended/tables/cow_temperature_decline_onset.csv",
+        "bolus_cohort_2026_extended/tables/calving_time_sensitivity.csv",
+        "bolus_cohort_2026_extended/tables/forward_alarm_summary.csv",
+        "bolus_cohort_2026_extended/tables/cohort_daily_activity_metrics.csv",
+    ],
+}
+
+
+def main() -> None:
+    missing = []
+    for folder, files in COPIES.items():
+        target = OUT / folder
+        target.mkdir(parents=True, exist_ok=True)
+        for rel in files:
+            src = PROCESSED / rel
+            if src.exists():
+                shutil.copy2(src, target / src.name)
+            else:
+                missing.append(rel)
+    print(f"Calving folder refreshed at {OUT}")
+    if missing:
+        print("Missing sources:\n  " + "\n  ".join(missing))
+
+
+if __name__ == "__main__":
+    main()

@@ -25,3 +25,11 @@ data/database_backups/
 # OS / IDE
 .DS_Store
 .vscode/
+.pytest_cache/
+
+# Dependency list must be tracked despite the *.txt rule above
+!backend/requirements.txt
+
+# Third-party PDFs and the internal handoff reference stay local
+docs/reference/*.pdf
+docs/Cow_Monitoring_Project_Reference.docx
