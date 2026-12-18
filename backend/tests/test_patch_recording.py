@@ -75,3 +75,14 @@ def test_intradaily_variability_higher_for_fragmented_signal():
     smooth = np.sin(np.linspace(0, 2 * np.pi, 24))
     choppy = np.tile([1.0, -1.0], 12)
     assert _intradaily_variability(choppy) > _intradaily_variability(smooth)
+
+
+def test_activity_rise_onset_recovers_known_breakpoint():
+    from app.services.bolus_two_stage_alarm import activity_rise_onset
+
+    hours = np.arange(-72, 0)
+    y = np.where(hours < -10, 0.0, 1.0 * (hours + 10))
+    cow_hour = pd.DataFrame({"cow_id": "1", "relative_hour_bin": hours, "activity_anomaly": y})
+    fit = activity_rise_onset(cow_hour).iloc[0]
+    assert abs(fit["activity_onset_hour"] - (-10.5)) <= 1.5
+    assert fit["rising_fit"]

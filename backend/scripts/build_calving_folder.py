@@ -61,6 +61,17 @@ COPIES = {
         "cow_3194/patch_analysis/cow_3194_calving_aligned_hourly_rates.csv",
         "cow_3194/patch_analysis/cow_3194_patch_analysis_summary.json",
     ],
+    "08_temperature_activity_combined_n74": [
+        "bolus_cohort_2026_extended/figures/fig10_temperature_then_activity_onsets.png",
+        "bolus_cohort_2026_extended/figures/fig10_temperature_then_activity_onsets.pdf",
+        "bolus_cohort_2026_extended/figures/fig11_alarm_comparison_leave_one_cow_out.png",
+        "bolus_cohort_2026_extended/figures/fig11_alarm_comparison_leave_one_cow_out.pdf",
+        "bolus_cohort_2026_extended/figures/fig12_two_stage_alarm_example_cows.png",
+        "bolus_cohort_2026_extended/two_stage_alarm_summary.json",
+        "bolus_cohort_2026_extended/tables/cow_temperature_and_activity_onsets.csv",
+        "bolus_cohort_2026_extended/tables/alarm_leave_one_cow_out_summary.csv",
+        "bolus_cohort_2026_extended/tables/alarm_threshold_scan_in_sample.csv",
+    ],
     "07_tables": [
         "bolus_cohort_2026/cohort_summary.json",
         "bolus_cohort_2026/tables/cow_temperature_drop_and_rhythm_summary.csv",
@@ -75,8 +86,20 @@ COPIES = {
 }
 
 
+FOLDERS = {
+    # whole folders copied as-is: the 74 individual temperature actograms
+    "01_temperature_cohort_n74/cow_actograms": "bolus_cohort_2026/figures/cow_actograms",
+}
+
+
 def main() -> None:
     missing = []
+    for target_rel, src_rel in FOLDERS.items():
+        src = PROCESSED / src_rel
+        if src.exists():
+            shutil.copytree(src, OUT / target_rel, dirs_exist_ok=True)
+        else:
+            missing.append(src_rel)
     for folder, files in COPIES.items():
         target = OUT / folder
         target.mkdir(parents=True, exist_ok=True)

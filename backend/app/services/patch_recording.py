@@ -630,7 +630,8 @@ def plot_overlap_window(merged: pd.DataFrame, cow_id: str, path: Path, hours: fl
     start = hourly["movement_p1"].idxmin() if len(hourly) else both["timestamp_utc"].iloc[0]
     window = merged[(merged["timestamp_utc"] >= start) & (merged["timestamp_utc"] < start + pd.Timedelta(hours=hours))]
     local = _local_naive(window["timestamp_utc"])
-    fig, axes = plt.subplots(3, 1, figsize=(15, 8), sharex=True)
+    has_temp = window[["skin_temperature_c_p1", "skin_temperature_c_p2"]].notna().any().any()
+    fig, axes = plt.subplots(3 if has_temp else 2, 1, figsize=(15, 8 if has_temp else 5.5), sharex=True)
     axes[0].plot(local, window["strain_detrended_p1"], color=PATCH_COLORS[0], lw=0.7, label="Patch 1")
     axes[0].plot(local, window["strain_detrended_p2"], color=PATCH_COLORS[1], lw=0.7, label="Patch 2")
     axes[0].set_ylabel("Detrended strain")
@@ -638,10 +639,11 @@ def plot_overlap_window(merged: pd.DataFrame, cow_id: str, path: Path, hours: fl
     axes[1].plot(local, window["accel_magnitude_p1"], color=PATCH_COLORS[0], lw=0.6)
     axes[1].plot(local, window["accel_magnitude_p2"], color=PATCH_COLORS[1], lw=0.6)
     axes[1].set_ylabel("Accel magnitude")
-    axes[2].plot(local, window["skin_temperature_c_p1"], color=PATCH_COLORS[0])
-    axes[2].plot(local, window["skin_temperature_c_p2"], color=PATCH_COLORS[1])
-    axes[2].set_ylabel("Patch temp (°C)")
-    axes[2].xaxis.set_major_formatter(mdates.DateFormatter("%b %d %H:%M"))
+    if has_temp:
+        axes[2].plot(local, window["skin_temperature_c_p1"], color=PATCH_COLORS[0])
+        axes[2].plot(local, window["skin_temperature_c_p2"], color=PATCH_COLORS[1])
+        axes[2].set_ylabel("Patch temp (°C)")
+    axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%b %d %H:%M"))
     for ax in axes:
         for side in ["top", "right"]:
             ax.spines[side].set_visible(False)
@@ -668,7 +670,7 @@ def plot_event_raster(events: dict[str, pd.DataFrame], merged: pd.DataFrame, cow
     for i, (name, sl) in enumerate((slow or {}).items()):
         if len(sl):
             ax.scatter(_local_naive(sl["trough_time_utc"]), np.full(len(sl), i + 0.3), marker="v", s=22,
-                       color="black", label=f"{name}: slow negative excursion" if i == 0 else None)
+                       color="black", label="slow negative excursion (▼ above each patch's row)" if i == 0 else None)
     both = merged.loc[merged["both_recording"], "timestamp_utc"]
     if len(both):
         local = _local_naive(both)
