@@ -704,6 +704,126 @@ def plot_lag(lag_table: pd.DataFrame, cow_id: str, path: Path) -> None:
     plt.close(fig)
 
 
+def calving_aligned_rates(
+    processed: dict[str, pd.DataFrame],
+    events: dict[str, pd.DataFrame],
+    slow_events: dict[str, pd.DataFrame],
+    calving_utc: pd.Timestamp,
+    min_recorded_minutes: float = 15.0,
+) -> pd.DataFrame:
+    """Hourly event rates per patch, in hours relative to recorded calving.
+
+    Rates are per hour of valid strain recording; hours with less than
+    ``min_recorded_minutes`` of valid strain are left missing, not zero.
+    """
+    rows = []
+    for name, data in processed.items():
+        d = data.assign(rel_hour=np.floor((data["timestamp_utc"] - calving_utc).dt.total_seconds() / 3600).astype(int))
+        valid = d.groupby("rel_hour").agg(
+            valid_strain_minutes=("strain_detrended", lambda x: x.notna().sum() * NOMINAL_PERIOD_S / 60),
+            movement_fraction=("movement", "mean"),
+            skin_temperature_c=("skin_temperature_c", "mean"),
+            accel_magnitude_sd=("accel_magnitude", "std"),
+        )
+
+        def _count(frame, column, label=None):
+            if frame is None or len(frame) == 0:
+                return pd.Series(dtype=float)
+            if label:
+                frame = frame[frame["event_label"] == label]
+            rel = np.floor((pd.to_datetime(frame[column], utc=True) - calving_utc).dt.total_seconds() / 3600).astype(int)
+            return rel.value_counts()
+
+        valid["all_peaks"] = _count(events[name], "peak_time_utc")
+        valid["clean_candidates"] = _count(events[name], "peak_time_utc", "candidate_contraction")
+        valid["slow_excursions"] = _count(slow_events.get(name), "trough_time_utc")
+        valid = valid.fillna({"all_peaks": 0, "clean_candidates": 0, "slow_excursions": 0})
+        enough = valid["valid_strain_minutes"] >= min_recorded_minutes
+        for column in ["all_peaks", "clean_candidates", "slow_excursions"]:
+            valid[f"{column}_per_hour"] = (valid[column] / (valid["valid_strain_minutes"] / 60)).where(enough)
+        valid["patch"] = name
+        rows.append(valid.reset_index().rename(columns={"rel_hour": "hours_relative_to_calving"}))
+    return pd.concat(rows, ignore_index=True) if rows else pd.DataFrame()
+
+
+def summarize_calving_windows(rates: pd.DataFrame, windows=((-6, 0), (-24, -6), (-72, -24))) -> dict:
+    out = {}
+    for patch, g in rates.groupby("patch"):
+        out[patch] = {}
+        for a, b in windows:
+            sel = g[g["hours_relative_to_calving"].between(a, b - 1)]
+            minutes = sel["valid_strain_minutes"].sum()
+            hours = minutes / 60
+            out[patch][f"{a}_to_{b}h"] = {
+                "valid_strain_hours": round(float(hours), 2),
+                "clean_candidates_per_hour": round(float(sel["clean_candidates"].sum() / hours), 3) if hours >= 1 else None,
+                "all_peaks_per_hour": round(float(sel["all_peaks"].sum() / hours), 3) if hours >= 1 else None,
+                "slow_excursions_per_hour": round(float(sel["slow_excursions"].sum() / hours), 3) if hours >= 1 else None,
+                "movement_fraction": round(float(np.average(sel["movement_fraction"], weights=sel["valid_strain_minutes"].clip(lower=1e-9))), 3) if len(sel) else None,
+            }
+    return out
+
+
+def plot_calving_window(processed: dict[str, pd.DataFrame], events: dict[str, pd.DataFrame], calving_utc: pd.Timestamp,
+                        cow_id: str, path: Path, hours_before: float = 4.0, hours_after: float = 2.0) -> None:
+    """Strain, acceleration and candidate events around recorded calving."""
+    start, end = calving_utc - pd.Timedelta(hours=hours_before), calving_utc + pd.Timedelta(hours=hours_after)
+    fig, axes = plt.subplots(2, 1, figsize=(15, 6.5), sharex=True)
+    for i, (name, data) in enumerate(processed.items()):
+        w = data[(data["timestamp_utc"] >= start) & (data["timestamp_utc"] <= end)]
+        if w.empty:
+            continue
+        local = _local_naive(w["timestamp_utc"])
+        gap = w["timestamp_utc"].diff().dt.total_seconds() > SEGMENT_GAP_S
+        axes[0].plot(local, w["strain_detrended"].where(~gap), lw=0.7, color=PATCH_COLORS[i % 2], label=name)
+        axes[1].plot(local, w["accel_magnitude"].where(~gap), lw=0.7, color=PATCH_COLORS[i % 2])
+        ev = events.get(name)
+        if ev is not None and len(ev):
+            ev = ev[(pd.to_datetime(ev["peak_time_utc"], utc=True) >= start) & (pd.to_datetime(ev["peak_time_utc"], utc=True) <= end)]
+            clean = ev[ev["event_label"] == "candidate_contraction"]
+            axes[0].scatter(_local_naive(pd.to_datetime(clean["peak_time_utc"], utc=True)), clean["strain_detrended"],
+                            marker="o", s=22, facecolors="none", edgecolors=PATCH_COLORS[i % 2])
+    calving_local = calving_utc.tz_convert(LOCAL_TZ).tz_localize(None)
+    for ax in axes:
+        ax.axvline(calving_local, color="#B22222", ls="--", lw=1.2)
+        for side in ["top", "right"]:
+            ax.spines[side].set_visible(False)
+    axes[0].set_ylabel("Detrended strain (circles = clean candidates)")
+    axes[0].legend(frameon=False, fontsize=8)
+    axes[1].set_ylabel("Accel magnitude")
+    axes[1].xaxis.set_major_formatter(mdates.DateFormatter("%b %d %H:%M"))
+    fig.suptitle(f"Cow {cow_id}: signals around recorded calving (red dashed; local time)")
+    fig.tight_layout()
+    fig.savefig(path, dpi=170)
+    plt.close(fig)
+
+
+def plot_calving_rates(rates: pd.DataFrame, cow_id: str, path: Path) -> None:
+    panels = [
+        ("clean_candidates_per_hour", "Clean candidates / h"),
+        ("slow_excursions_per_hour", "Slow excursions / h"),
+        ("movement_fraction", "Movement fraction"),
+        ("valid_strain_minutes", "Valid strain (min/h)"),
+    ]
+    fig, axes = plt.subplots(len(panels), 1, figsize=(12, 9), sharex=True)
+    for i, (patch, g) in enumerate(rates.groupby("patch")):
+        g = g.sort_values("hours_relative_to_calving")
+        x = g["hours_relative_to_calving"] + 0.5
+        for ax, (col, label) in zip(axes, panels):
+            ax.plot(x, g[col], "o-", ms=3, lw=1, color=PATCH_COLORS[i % 2], label=patch)
+            ax.set_ylabel(label)
+    for ax in axes:
+        ax.axvline(0, color="#B22222", ls="--", lw=1.2)
+        for side in ["top", "right"]:
+            ax.spines[side].set_visible(False)
+    axes[0].legend(frameon=False, fontsize=8)
+    axes[-1].set_xlabel("Hours relative to recorded calving (missing points = <15 min valid strain)")
+    fig.suptitle(f"Cow {cow_id}: patch event rates aligned to recorded calving")
+    fig.tight_layout()
+    fig.savefig(path, dpi=180)
+    plt.close(fig)
+
+
 # --------------------------------------------------------------------------- #
 # Orchestration
 # --------------------------------------------------------------------------- #
@@ -827,5 +947,17 @@ def run_patch_recording_analysis(
         merged = pd.DataFrame(columns=["timestamp_utc", "both_recording"])
 
     plot_event_raster(events, merged, cow_id, figures / f"cow_{cow_id}_event_raster_by_patch.png", calving_local, slow_events)
+    if calving_utc:
+        calving_ts = pd.Timestamp(calving_utc, tz="UTC")
+        rates = calving_aligned_rates(processed, events, slow_events, calving_ts)
+        rates.to_csv(output_folder / f"cow_{cow_id}_calving_aligned_hourly_rates.csv", index=False)
+        plot_calving_rates(rates, cow_id, figures / f"cow_{cow_id}_calving_aligned_event_rates.png")
+        plot_calving_window(processed, events, calving_ts, cow_id, figures / f"cow_{cow_id}_signals_around_calving.png")
+        summary["calving_local"] = str(calving_ts.tz_convert(LOCAL_TZ))
+        summary["recording_end_relative_to_calving_h"] = {
+            name: round((data["timestamp_utc"].max() - calving_ts).total_seconds() / 3600, 2)
+            for name, data in processed.items()
+        }
+        summary["calving_window_rates"] = summarize_calving_windows(rates)
     (output_folder / f"cow_{cow_id}_patch_analysis_summary.json").write_text(json.dumps(summary, indent=2, default=str))
     return summary

@@ -56,6 +56,9 @@ COPIES = {
         "cow_3194/patch_analysis/figures/cow_3194_event_raster_by_patch.png",
         "cow_3194/patch_analysis/figures/cow_3194_patch_coverage.png",
         "cow_3194/patch_analysis/figures/cow_3194_daily_strain_rows_both_patches.png",
+        "cow_3194/patch_analysis/figures/cow_3194_signals_around_calving.png",
+        "cow_3194/patch_analysis/figures/cow_3194_calving_aligned_event_rates.png",
+        "cow_3194/patch_analysis/cow_3194_calving_aligned_hourly_rates.csv",
         "cow_3194/patch_analysis/cow_3194_patch_analysis_summary.json",
     ],
     "07_tables": [
