@@ -33,3 +33,7 @@ data/database_backups/
 # Third-party PDFs and the internal handoff reference stay local
 docs/reference/*.pdf
 docs/Cow_Monitoring_Project_Reference.docx
+
+# Curated research results stay local (repo is public)
+Calving/
+MTRAC/
